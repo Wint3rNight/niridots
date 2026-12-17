@@ -33,8 +33,10 @@ alias note="micro ~/Notes/terminal_notes.md"
 # mirror btop/cava instead of giving you a shell. Naming it pins Mod+T to
 # "main" and leaves the dashboard session alone.
 # Want a bare shell on Mod+T instead? Comment out this whole block.
+# Only when kitty itself started this shell: terminals inside Zed, OpenCode and Orca get a plain shell.
 if status is-interactive
     if not set -q ZELLIJ; and not set -q NO_ZELLIJ
+        and string match -q kitty (ps -o comm= -p (ps -o ppid= -p $fish_pid | string trim))
         zellij attach -c main
     end
 end

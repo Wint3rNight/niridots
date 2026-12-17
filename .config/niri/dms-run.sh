@@ -2,9 +2,9 @@
 # Launch DMS from a patched copy of its embedded UI.
 #
 # WHY A COPY: since 1.6 the QML lives inside /usr/bin/dms and is unpacked to
-# $XDG_RUNTIME_DIR/danklinux-shell/<hash> on every launch, so editing
-# /usr/share/quickshell/dms is no longer possible. `dms run -c <dir>` is the
-# supported way to run your own UI dir instead.
+# $XDG_RUNTIME_DIR/dms-shell/<hash> (danklinux-shell/<hash> before 2.0) on every
+# launch, so editing /usr/share/quickshell/dms is no longer possible.
+# `dms run -c <dir>` is the supported way to run your own UI dir instead.
 #
 # WHY IT CAN'T GO STALE: the copy is tagged with `dms version`. When the binary
 # changes, DMS starts stock, this harvests the UI it unpacks, re-applies the
@@ -16,17 +16,21 @@
 # Force a rebuild: rm ~/.local/share/dms-patched-ui/.dms-version
 #
 # Patches:
-#   no-pause  MprisController.switchActivePlayer pauses the player you switch
-#             away from (dash media dropdown and the island player list both
-#             call it). Removed, so switching players is only a focus change.
-#
-#   fullscreen-overlay  Popouts, spotlight and connected modals use the wlr
-#             overlay layer only while a fullscreen window is on their screen's
-#             current workspace, and the top layer otherwise. Top keeps them
-#             inside the connected frame (one seamless glass surface); overlay
-#             keeps them above fullscreen windows, which niri draws over the
-#             top layer. The old always-overlay env vars (DMS_POPOUT_LAYER /
+#   fullscreen-overlay  Popouts, the launcher and modals use the wlr overlay
+#             layer only while the active window of their screen's current
+#             workspace is fullscreen, and the top layer otherwise. Top keeps
+#             them inside the connected frame (one seamless glass surface);
+#             overlay keeps them above fullscreen windows, which niri draws over
+#             the top layer. The old always-overlay env vars (DMS_POPOUT_LAYER /
 #             DMS_MODAL_LAYER) split panels off the frame and left a seam.
+#
+#   fullscreen-blur  Those overlay panels skip their own background blur. Their
+#             blur region is only cleared after the surface is already hidden,
+#             so niri kept drawing it over the fullscreen window after the panel
+#             closed: a rounded square of blurred wallpaper where it had been.
+#
+# Dropped in 2.0: no-pause. Upstream's setActivePlayer no longer pauses the
+# player you switch away from.
 
 set -u
 
@@ -48,7 +52,7 @@ dms run &
 # Wait for the stock launch to unpack a UI matching this binary.
 src=
 for _ in $(seq 1 60); do
-    for v in "$RUN"/danklinux-shell/*/VERSION; do
+    for v in "$RUN"/dms-shell/*/VERSION "$RUN"/danklinux-shell/*/VERSION; do
         [ -f "$v" ] && [ "$(cat "$v")" = "$ver" ] && src=${v%/VERSION} && break 2
     done
     sleep 0.5
@@ -69,11 +73,12 @@ import pathlib, sys
 root = pathlib.Path(sys.argv[1])
 FS = "CompositorService.dotfilesFullscreenOnScreen"
 patches = [
-    # Helper for the fullscreen-overlay patches below. Upstream's
-    # fullscreenToplevelOnScreen also requires the window to be focused - but
-    # opening a panel takes focus from the fullscreen window, which flipped the
-    # panel straight back under it. This asks "is a fullscreen window on this
-    # screen's current workspace" instead, focused or not.
+    # Helper for the fullscreen patches below. Upstream's fullscreenToplevelOnScreen
+    # requires the fullscreen window to be focused - but opening a panel takes
+    # keyboard focus from it, which flipped the panel straight back under it. On
+    # niri this mirrors niri's own rule instead: the top layer is hidden only while
+    # the workspace's active window is fullscreen. A fullscreen window scrolled out
+    # of view doesn't count, and active_window_id survives a panel taking focus.
     ("fullscreen-overlay helper", "Services/CompositorService.qml",
      "    function fullscreenToplevelOnScreen(screenOrName) {\n",
      "    // dotfiles-patch fullscreen-overlay (see dms-run.sh)\n"
@@ -81,32 +86,59 @@ patches = [
      "        const screenName = _screenName(screenOrName);\n"
      "        if (!screenName || !ToplevelManager.toplevels?.values)\n"
      "            return false;\n"
+     "        if (isNiri) {\n"
+     "            const ws = NiriService.allWorkspaces.find(w => w.output === screenName && w.is_active);\n"
+     "            if (!ws || ws.active_window_id === null || ws.active_window_id === undefined)\n"
+     "                return false;\n"
+     "            const active = NiriService.windows.filter(w => w.id === ws.active_window_id);\n"
+     "            return NiriService._matchAndEnrichToplevels(ToplevelManager.toplevels.values, active).some(t => t.sourceToplevel?.fullscreen);\n"
+     "        }\n"
      "        const onScreen = ToplevelManager.toplevels.values.filter(t => _toplevelOnScreen(t, screenName));\n"
      "        return filterCurrentWorkspace(onScreen, screenName).some(t => t?.fullscreen);\n"
      "    }\n\n"
      "    function fullscreenToplevelOnScreen(screenOrName) {\n"),
 
-    ("no-pause", "Services/MprisController.qml",
-     "        if (current && current !== player && current.canPause)\n"
-     "            current.pause();\n",
-     "        // dotfiles-patch no-pause: upstream pauses the player you switch away from here.\n"),
-
-    # fullscreen-overlay: panels go on the overlay layer only while a fullscreen
-    # window is focused on their screen. Always-overlay (the old DMS_*_LAYER env
-    # vars) splits them off the connected frame, leaving a visible seam; always-top
-    # buries them under fullscreen windows, which niri draws above the top layer.
-    ("fullscreen-overlay popouts", "Widgets/DankPopoutConnected.qml",
+    # fullscreen-overlay: always-overlay splits panels off the connected frame,
+    # leaving a visible seam; always-top buries them under fullscreen windows.
+    ("fullscreen-overlay popouts", "Widgets/DPopoutHost.qml",
      'LayerShell.fromEnv("DMS_POPOUT_LAYER", root.triggerUsesOverlayLayer ? WlrLayer.Overlay : WlrLayer.Top, {',
      f'LayerShell.fromEnv("DMS_POPOUT_LAYER", (root.triggerUsesOverlayLayer || {FS}(root.screen)) ? WlrLayer.Overlay : WlrLayer.Top, {{'),
-    ("fullscreen-overlay spotlight", "Modals/DankLauncherV2/DankLauncherV2ModalSpotlight.qml",
+    ("fullscreen-overlay launcher", "Modals/DLauncherV2/DLauncherV2ModalHost.qml",
      'LayerShell.fromEnv("DMS_MODAL_LAYER", root.usesOverlayLayer ? WlrLayer.Overlay : WlrLayer.Top, {',
      f'LayerShell.fromEnv("DMS_MODAL_LAYER", (root.usesOverlayLayer || {FS}(root.effectiveScreen)) ? WlrLayer.Overlay : WlrLayer.Top, {{'),
-    ("fullscreen-overlay launcher", "Modals/DankLauncherV2/DankLauncherV2ModalConnected.qml",
-     'LayerShell.fromEnv("DMS_MODAL_LAYER", root.usesOverlayLayer ? WlrLayer.Overlay : WlrLayer.Top, {',
-     f'LayerShell.fromEnv("DMS_MODAL_LAYER", (root.usesOverlayLayer || {FS}(root.effectiveScreen)) ? WlrLayer.Overlay : WlrLayer.Top, {{'),
-    ("fullscreen-overlay modals", "Modals/Common/DankModalConnected.qml",
+    ("fullscreen-overlay modals", "Modals/Common/DModalHost.qml",
      'root.useOverlayLayer ? WlrLayer.Overlay : LayerShell.fromEnv("DMS_MODAL_LAYER", WlrLayer.Top, {',
      f'(root.useOverlayLayer || {FS}(root.effectiveScreen)) ? WlrLayer.Overlay : LayerShell.fromEnv("DMS_MODAL_LAYER", WlrLayer.Top, {{'),
+
+    # fullscreen-blur: no own blur for a panel lifted over a fullscreen window
+    # (see the header). One per WindowBlur in each host.
+    ("fullscreen-blur popout connected", "Widgets/DPopoutHost.qml",
+     "                blurEnabled: !root.frameOwnsConnectedChrome && (!root.usesConnectedSurfaceChrome || Theme.connectedSurfaceBlurEnabled)\n",
+     f"                blurEnabled: !root.frameOwnsConnectedChrome && (!root.usesConnectedSurfaceChrome || Theme.connectedSurfaceBlurEnabled) && !(root.effectivePopoutLayer === WlrLayer.Overlay && {FS}(root.screen))\n"),
+    ("fullscreen-blur popout", "Widgets/DPopoutHost.qml",
+     "                targetWindow: contentWindow\n"
+     "                surfaceColor: Theme.readableSurface\n",
+     "                targetWindow: contentWindow\n"
+     f"                blurEnabled: !(root.effectivePopoutLayer === WlrLayer.Overlay && {FS}(root.screen))\n"
+     "                surfaceColor: Theme.readableSurface\n"),
+    ("fullscreen-blur launcher connected", "Modals/DLauncherV2/DLauncherV2ModalHost.qml",
+     "                blurEnabled: !root.frameOwnsConnectedChrome\n"
+     "                surfaceColor: root.backgroundColor\n",
+     f"                blurEnabled: !root.frameOwnsConnectedChrome && !(root.effectiveLauncherLayer === WlrLayer.Overlay && {FS}(root.effectiveScreen))\n"
+     "                surfaceColor: root.backgroundColor\n"),
+    ("fullscreen-blur launcher", "Modals/DLauncherV2/DLauncherV2ModalHost.qml",
+     "                targetWindow: contentWindow\n"
+     "                surfaceColor: root.backgroundColor\n"
+     "                readonly property real s: Math.min(1, modalContainer.publishedScale)\n",
+     "                targetWindow: contentWindow\n"
+     f"                blurEnabled: !(root.effectiveLauncherLayer === WlrLayer.Overlay && {FS}(root.effectiveScreen))\n"
+     "                surfaceColor: root.backgroundColor\n"
+     "                readonly property real s: Math.min(1, modalContainer.publishedScale)\n"),
+    ("fullscreen-blur modals", "Modals/Common/DModalHost.qml",
+     "            blurEnabled: !root.frameOwnsConnectedChrome\n"
+     "            surfaceColor: root.effectiveBackgroundColor\n",
+     f"            blurEnabled: !root.frameOwnsConnectedChrome && !(root.effectiveModalLayer === WlrLayer.Overlay && {FS}(root.effectiveScreen))\n"
+     "            surfaceColor: root.effectiveBackgroundColor\n"),
 ]
 for name, rel, old, new in patches:
     path = root / rel

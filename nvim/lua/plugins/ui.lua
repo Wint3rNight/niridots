@@ -96,13 +96,16 @@ return {
     opts = { indent = { char = "▏" }, scope = { enabled = false } },
   },
 
-  -- Modern cmdline/messages UI: centered ":" popup, LSP progress, long messages in a split.
+  -- LSP hover/signature styling and progress only. The cmdline and messages stay Neovim's own
+  -- (bottom ":" line, output like :pwd printed there); see :messages for history.
   -- Notifications are routed to snacks.notifier automatically.
   {
     "folke/noice.nvim",
     event = "VeryLazy",
     dependencies = { "MunifTanjim/nui.nvim" },
     opts = {
+      cmdline = { enabled = false },
+      messages = { enabled = false },
       lsp = {
         override = {
           ["vim.lsp.util.convert_input_to_markdown_lines"] = true,
@@ -110,9 +113,6 @@ return {
         },
       },
       presets = {
-        bottom_search = true,
-        command_palette = true,
-        long_message_to_split = true,
         lsp_doc_border = true,
       },
     },

@@ -117,8 +117,7 @@ fi
 # ---------------------------------------------------------------------------
 # 7. spicetify - Cathedral is vendored (28K, hand-written); SpicetifyCat is a
 #    17MB upstream clone, so it is fetched here rather than committed.
-#    config-xpui.ini already selects SpicetifyCat/Stray, so without this step
-#    spicetify would point at a theme that does not exist.
+#    config-xpui.ini selects Cathedral; SpicetifyCat is there to switch to.
 # ---------------------------------------------------------------------------
 if command -v spicetify >/dev/null; then
     say "Setting up spicetify"

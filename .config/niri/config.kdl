@@ -16,6 +16,7 @@ input {
 cursor {
     xcursor-theme "Bibata-Modern-Ice"
     xcursor-size 16
+    hide-when-typing
 }
 
 output "eDP-1" {
@@ -26,7 +27,15 @@ output "eDP-1" {
 
 layout {
     background-color "transparent"
-    gaps 5
+    gaps 3
+    // Gaps only between columns and at the sides. Each strut is -(gaps + border width),
+    // so a tile starts 2px under DMS's 6px top/bottom frame strip: the window content
+    // runs edge to edge vertically and the top/bottom border + focus ring sit hidden
+    // beneath the (opaque) frame. Re-derive if gaps, border width or frameThickness change.
+    struts {
+        top -5
+        bottom -5
+    }
     center-focused-column "never"
     default-column-width { proportion 0.5; }
 
@@ -190,34 +199,34 @@ blur {
 // rules below them can override.
 // ---------------------------------------------------------------------------
 
-// Defaults for every window
+// Defaults for every window: solid, focused or not, so nothing behind a window shows
+// through and nothing dims when focus moves. Kitty is the one see-through window (below).
 window-rule {
-    opacity 0.75
     geometry-corner-radius 12
     clip-to-geometry true
+}
+
+// Tiled windows run under the frame top and bottom (see struts), which only hides 2px
+// of each corner - a rounded corner showed as a clipped hook of border plus a notch of
+// wallpaper. Square corners meet the frame strip flush. Floating windows stay rounded.
+window-rule {
+    match is-floating=false
+    geometry-corner-radius 0
+}
+
+// Kitty (the dashboard terminal too, which is kitty under the app id "stats-terminal",
+// further down): see-through with frosted glass behind it, a little clearer while you type in it.
+window-rule {
+    match app-id="^kitty$"
+    opacity 0.75
     background-effect {
         blur true
     }
 }
 
 window-rule {
-    match is-active=true
+    match app-id="^kitty$" is-active=true
     opacity 0.95
-}
-
-// Floating windows
-window-rule {
-    match is-floating=true
-    opacity 0.95
-}
-
-window-rule {
-    match is-floating=true is-active=false
-    opacity 0.70
-    background-effect {
-        blur false
-        xray false
-    }
 }
 
 // Dashboard (launch-dashboard.sh)
@@ -275,6 +284,14 @@ window-rule {
     open-floating true
 }
 
+// File picker: yazi in kitty, through xdg-desktop-portal-termfilechooser.
+window-rule {
+    match app-id="^yazi-picker$"
+    open-floating true
+    default-column-width { proportion 0.6; }
+    default-window-height { proportion 0.7; }
+}
+
 // ---------------------------------------------------------------------------
 // Layer rules (bars, notifications, launchers, wallpaper)
 // ---------------------------------------------------------------------------
@@ -302,7 +319,6 @@ window-rule {
     open-floating true
     default-column-width { proportion 0.34; }
     default-window-height { proportion 0.92; }
-    opacity 0.97
 }
 
 // RETIRED (DMS replaced this) - swaync control center
@@ -356,6 +372,9 @@ binds {
     Mod+Period { spawn "bash" "-c" "~/.config/niri/rofi-toggle.sh emoji"; }
     Mod+Tab { spawn "bash" "-c" "~/.config/niri/rofi-toggle.sh windows"; }
     Mod+P { spawn "sh" "-c" "hyprpicker -a -f hex"; }
+    // Keyboard click, Vimium's `f` for the whole desktop. Type a tile label, narrow it down,
+    // then g/h/b for left/right/middle click. Enter only moves the pointer, Backspace undoes.
+    Mod+Space { spawn "wl-kbptr"; }
 
     // DankMaterialShell panels
     Mod+Shift+D { spawn "dms" "ipc" "call" "dash" "toggle" "overview"; }
@@ -440,6 +459,11 @@ binds {
     Mod+Alt+Right { spawn "niri" "msg" "action" "move-floating-window" "-x" "+50"; }
     Mod+Alt+Up    { spawn "niri" "msg" "action" "move-floating-window" "-y" "-50"; }
     Mod+Alt+Down  { spawn "niri" "msg" "action" "move-floating-window" "-y" "+50"; }
+    // Same nudges on the home row. Mod+Alt+J/K already switch workspaces, so these add Ctrl.
+    Mod+Ctrl+Alt+H { spawn "niri" "msg" "action" "move-floating-window" "-x" "-50"; }
+    Mod+Ctrl+Alt+J { spawn "niri" "msg" "action" "move-floating-window" "-y" "+50"; }
+    Mod+Ctrl+Alt+K { spawn "niri" "msg" "action" "move-floating-window" "-y" "-50"; }
+    Mod+Ctrl+Alt+L { spawn "niri" "msg" "action" "move-floating-window" "-x" "+50"; }
     Mod+F { maximize-column; }
     Mod+Shift+F { fullscreen-window; }
     Mod+Alt+F { maximize-window-to-edges; }
@@ -459,12 +483,17 @@ binds {
     Mod+Shift+J { move-window-down; }
     Mod+Shift+K { move-window-up; }
     Mod+Shift+L { move-column-right; }
+    // First and last column, like vim's 0 and $.
+    Mod+0       { focus-column-first; }
+    Mod+Shift+0 { focus-column-last; }
     Mod+BracketLeft  { consume-or-expel-window-left; }
     Mod+BracketRight { consume-or-expel-window-right; }
 
     // Vim-style workspace switching
     Mod+Alt+J { focus-workspace-down; }
     Mod+Alt+K { focus-workspace-up; }
+    Mod+Alt+Shift+J { move-column-to-workspace-down; }
+    Mod+Alt+Shift+K { move-column-to-workspace-up; }
     Mod+Escape { focus-workspace-previous; }
 
     Mod+Left { focus-column-left; }
@@ -529,6 +558,10 @@ binds {
     // used to do; quickCapture's editor replaces swappy. Plain Print already covers
     // region-to-clipboard, so the annotating variant sits one modifier further out.
     Mod+Shift+Print { spawn "dms" "ipc" "call" "quickCapture" "screenshot" "region" "edit"; }
+    // Region capture with no mouse. quickCapture's selector can only be dragged, but niri's
+    // own UI takes the normal binds: Mod+Shift+HJKL moves the selection, Mod+Minus/Equal
+    // sets its width, Mod+Shift+Minus/Equal its height, Space saves, Esc cancels.
+    Shift+Print { screenshot; }
 
     // Volume control
     F2 { spawn "dms" "ipc" "call" "audio" "decrement" "5"; }

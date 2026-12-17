@@ -59,8 +59,10 @@ Doing it by hand instead:
 - `.config/gtk-3.0`, `.config/gtk-4.0`, `.config/qt5ct`, `.config/qt6ct` — app theming.
 - `scripts/` — helpers that live in `~/.local/bin`, plus `bootstrap.sh`.
 - `.config/niri/audio-output.sh` — per-app audio output picker (`Mod+Shift+A`), see Notes.
-- `scripts/patch-dms.sh` — stops the DMS media panel pausing the player you switch
-  away from. **A `dms-shell` update silently reverts it; re-run after upgrading.**
+- `.config/niri/niri-glow-build.sh` — optional. Builds niri with a small patch that makes
+  the border gradients glow in the middle. Needs `niri-git`; stock niri works without it.
+- `scripts/patch-dms.sh` — only for DMS before 1.6: stops the media panel pausing the
+  player you switch away from. DMS 2 doesn't do that any more.
 - `.config/spicetify/` — Spotify theming. `Themes/Cathedral/` is hand-written and
   vendored; SpicetifyCat (17 MB upstream clone) is fetched by `bootstrap.sh`.
 - `system/` — the few files that live outside `$HOME`, mirroring their real paths

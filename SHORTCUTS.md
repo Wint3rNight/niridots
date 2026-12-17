@@ -77,7 +77,8 @@ Inside spotlight: `Ctrl+J` / `Ctrl+K` or `Ctrl+N` / `Ctrl+P` move the selection,
 | `Mod+O` | Overview |
 | `Mod+Tab` | Window switcher (rofi) |
 | `Mod+Shift+Space` | Float / unfloat |
-| `Mod+Alt+arrows` | Nudge a floating window 50 px |
+| `Mod+Alt+arrows` | Nudge a floating window 50 px (also `Mod+Ctrl+Alt+H/J/K/L`) |
+| `Mod+0` / `Mod+Shift+0` | First / last column |
 
 ## Workspaces
 
@@ -87,6 +88,7 @@ Inside spotlight: `Ctrl+J` / `Ctrl+K` or `Ctrl+N` / `Ctrl+P` move the selection,
 | `Mod+Ctrl+1`…`9` | Send the **column** there |
 | `Mod+Shift+1`…`9` | Send the **window** there |
 | `Mod+Alt+J` / `Mod+Alt+K` | Next / previous workspace |
+| `Mod+Alt+Shift+J` / `Mod+Alt+Shift+K` | Send the **column** to the next / previous workspace |
 | `Mod+Escape` | Back to the previous workspace |
 | `Mod+scroll` | Switch workspace |
 | `Mod+Shift+scroll` | Switch column |
@@ -103,17 +105,19 @@ Inside spotlight: `Ctrl+J` / `Ctrl+K` or `Ctrl+N` / `Ctrl+P` move the selection,
 | `Mod+Period` | Emoji picker (rofi) |
 | `Mod+Shift+C` | Config switcher (rofi) |
 | `Mod+P` | Colour picker (hyprpicker, copies hex) |
+| `Mod+Space` | Click with the keyboard (wl-kbptr): type a label, narrow it down, then `g` / `h` / `b` for left / right / middle click |
 
 ## Screenshots and media
 
-All captures go through the DMS **quickCapture** plugin — niri's built-in screenshot
-actions and the old slurp/grim/swappy script are gone. `copyAndSave` puts the image on
+Captures go through the DMS **quickCapture** plugin, except `Shift+Print`, which is niri's
+own screenshot UI. The old slurp/grim/swappy script is gone. `copyAndSave` puts the image on
 the clipboard *and* writes it to `~/Pictures/Screenshots`, which is what the old keys
 did; `edit` opens the annotation editor instead, which is what swappy did.
 
 | Key | Does |
 |---|---|
 | `Print` | Region select → clipboard + file |
+| `Shift+Print` | Region select **without the mouse**: `Mod+Shift+H/J/K/L` moves it, `Mod+Minus` / `Mod+Equal` sets the width (add Shift for height), `Space` saves, `Esc` cancels |
 | `Ctrl+Print` | Whole screen → clipboard + file |
 | `Alt+Print` | Focused window → clipboard + file |
 | `Mod+Print` | **Scrolling capture** — pick a region, scroll, get one tall stitched image → annotate |
@@ -205,13 +209,13 @@ inside `dms:frame`. Anything that waits for `dms:bar` must accept `dms:frame` to
 **`Mod+Shift+B` switches frame/bar live in ~0.5s** instead of restarting DMS. DMS 1.6 can
 change `frameEnabled` at runtime, but it waits for niri to reload after it rewrites
 `~/.config/niri/dms/layout.kdl`. That file is not included in our config (it would
-override `gaps 5`), so the script reloads niri itself with
+override `gaps 3`), so the script reloads niri itself with
 `niri msg action load-config-file` — only *after* the file is rewritten, since an earlier
 reload is ignored and leaves DMS stuck. It falls back to a full restart if the swap
 doesn't land within 3s.
 
 **DMS runs through `.config/niri/dms-run.sh`, not plain `dms run`.** Since 1.6 the QML is
-embedded in `/usr/bin/dms` and unpacked to `$XDG_RUNTIME_DIR/danklinux-shell/<hash>` on
+embedded in `/usr/bin/dms` and unpacked to `$XDG_RUNTIME_DIR/dms-shell/<hash>` on
 each launch, so the old approach of editing `/usr/share/quickshell/dms` no longer
 exists. The script keeps a patched copy in `~/.local/share/dms-patched-ui`, tagged with
 `dms version`, and runs `dms run -c` on it.
@@ -225,9 +229,10 @@ exists. The script keeps a patched copy in `~/.local/share/dms-patched-ui`, tagg
 Current patches:
 
 - **fullscreen-overlay** — see "Panels stay on top of fullscreen windows" above.
-- **no-pause** — `MprisController.switchActivePlayer` pauses the player you switch away
-  from (both the dash media dropdown and the island player list go through it). Removed,
-  so picking another player is only a focus change.
+- **fullscreen-blur** — panels opened over a fullscreen window skip their own blur. niri
+  kept drawing it after the panel closed, which left a blurred square behind.
+
+`no-pause` is gone: since 2.0, picking another player no longer pauses the one you leave.
 
 **Volume and brightness keys go through `dms ipc call audio|brightness`**, so DMS's own
 OSD shows. The old `~/.local/bin/volume-notify.sh` / `brightness-notify.sh` sent a
@@ -253,11 +258,6 @@ Do **not** add a `state.restore-target = "false"` WirePlumber rule to make an ap
 the default. It disables the save path as well as the restore path, so that app can never
 be pinned again and everything ends up glued to the default together. That rule existed
 here once and this is what it broke.
-
-**Switching player in the DMS media dropdown pauses the one you switch away from.**
-That is hardcoded upstream in `Modules/DankDash/DankDashPopout.qml` (`onPlayerSelected`
-calls `currentPlayer.pause()`), with no setting to turn it off. The cycle button in
-`MediaPlayerTab.qml` does *not* do this — it only calls `setActivePlayer`.
 
 **Touchpad right-drag is not available.** The pad's physical switch is dead, so
 `click-method` (clickfinger or the default button-areas) cannot help — both need the
